@@ -14,7 +14,7 @@
 import {
   registerNodeTypes, type NodeTypeDef, type NodeValue, type EvalOutcome, type PeakInfo,
   type MacierzValue, type RankingValue, type RankingRow, type SegmentValue,
-  type SegmentacjaValue, type WidmoValue,
+  type SegmentacjaValue, type WidmoValue, type PikiValue,
 } from "./nodegraph";
 import { widmoInputSignature } from "./nodegraph.widmo";
 
@@ -200,6 +200,31 @@ export function rankingToWidmo(r: RankingValue): WidmoValue {
   };
 }
 
+/** Peak list as a spectrum. With the source spectrum available: that spectrum zeroed outside the
+ * peak windows [lo, hi] — stays on the original m/z grid, so it can still be combined/compared with
+ * other spectra. Without it: stick spectrum (apex m/z, peak height). */
+export function pikiToWidmo(p: PikiValue): WidmoValue {
+  const base = { kind: "widmo" as const, tissueId: "piki", tissueLabel: "piki", label: p.label, mode: "diff" as const, sources: [{ note: p.label }] };
+  if (p.spectrum) {
+    const { mz, intensity } = p.spectrum;
+    const keep = new Array(mz.length).fill(0);
+    const wins = [...p.peaks].sort((a, b) => a.lo - b.lo);
+    let w = 0;
+    for (let i = 0; i < mz.length && w < wins.length; i++) {
+      while (w < wins.length && wins[w].hi < mz[i]) w++;
+      if (w < wins.length && mz[i] >= wins[w].lo) keep[i] = intensity[i];
+    }
+    return { ...base, mz, intensity: keep };
+  }
+  const mz: number[] = [];
+  const intensity: number[] = [];
+  for (const pk of [...p.peaks].sort((a, b) => a.mz - b.mz)) {
+    mz.push(pk.mz - 0.001, pk.mz, pk.mz + 0.001);
+    intensity.push(0, pk.height, 0);
+  }
+  return { ...base, mz, intensity };
+}
+
 /** CSV rankingu (separator ";", jak praOutputs/ranking_pikow.csv). */
 export function rankingCsv(rows: RankingRow[]): string {
   const metricKeys = [...new Set(rows.flatMap((r) => Object.keys(r.metrics)))];
@@ -251,10 +276,11 @@ const MARKERY_NODE_TYPES: NodeTypeDef[] = [
     id: "markery/peaks",
     label: "Wykrywanie pików (lista)",
     detail: "SNR · granice · FWHM · R²",
-    description: "Wykrywa piki na widmie (najlepiej ŚREDNIM widmie tkanki — \"Widmo z segmentu\" albo \"Średnie widmo zestawu\", po wygładzeniu i korekcji tła) i opisuje każdy: m/z apeksu, centroid, granice (doliny), FWHM, wysokość, pole (AUC), SNR i R² dopasowania asymetrycznego Gaussa (miara \"czy to wygląda jak pik\" — z repo IsotopeakeR). Pik = lokalne maksimum w ±półokno, wysokość nad szumem ≥ SNR·σ. Szum \"lokalny\" (okno 10 Da) jest lepszy dla tych danych niż jedna globalna wartość MAD, bo szum spada ~2× między 300 a 1000 Da. Piki wyglądające na izotop M+1/M+2 innego piku dostają oznaczenie (usuwa je \"Filtr jakości pików\"). Wynik to LISTA pików, a nie widmo — wejście węzła \"Macierz piksel × pik\". Liczone na backendzie — przycisk \"Przetwórz\".",
+    description: "Wykrywa piki na widmie (najlepiej ŚREDNIM widmie tkanki — \"Widmo z segmentu\" albo \"Średnie widmo zestawu\", po wygładzeniu i korekcji tła) i opisuje każdy: m/z apeksu, centroid, granice (doliny), FWHM, wysokość, pole (AUC), SNR i R² dopasowania asymetrycznego Gaussa (miara \"czy to wygląda jak pik\" — z repo IsotopeakeR). Pik = lokalne maksimum w ±półokno, wysokość nad szumem ≥ SNR·σ. Szum \"lokalny\" (okno 10 Da) jest lepszy dla tych danych niż jedna globalna wartość MAD, bo szum spada ~2× między 300 a 1000 Da. Piki wyglądające na izotop M+1/M+2 innego piku dostają oznaczenie (usuwa je \"Filtr jakości pików\"). Wynik to LISTA pików, a nie widmo — wejście węzła \"Macierz piksel × pik\". Liczone na backendzie — przycisk \"Przetwórz\". Drugie wyjście \"piki (widmo)\" to widmo wyzerowane poza oknami pików (ta sama siatka m/z) — do węzłów domeny Widmo (Łączenie, Lista m/z, Zapis…). Przycisk w węźle kopiuje listę m/z pików.",
     domain: "markery", stage: "dane",
     inputs: [{ id: "in", label: "widmo", kind: "widmo" }],
-    outputs: [{ id: "out", label: "piki", kind: "piki" }],
+    outputs: [{ id: "out", label: "piki", kind: "piki" }, { id: "spec", label: "piki (widmo)", kind: "widmo" }],
+    selectOutput: (v, socketId) => (socketId === "spec" && v.kind === "piki" ? pikiToWidmo(v) : v),
     params: [
       { key: "snr", label: "SNR (min.)", min: 1, max: 30, step: 0.5, default: 3 },
       { key: "half_window_da", label: "półokno maksimum [Da]", min: 0.01, max: 1, step: 0.01, default: 0.1 },
@@ -274,10 +300,11 @@ const MARKERY_NODE_TYPES: NodeTypeDef[] = [
   {
     id: "markery/peak_filter",
     label: "Filtr jakości pików",
-    description: "Zostawia tylko \"prawdziwe\", wyraźne piki: SNR ≥ próg, FWHM w zakresie zgodnym z rozdzielczością aparatu (tu ~0.09 Da @ 375 do ~0.16 Da @ 950 — dużo węższe piki to zwykle szpilki szumu, dużo szersze to zlane piki), R² dopasowania ≥ próg (0 = bez progu). Opcjonalnie usuwa piki oznaczone jako izotop M+1/M+2 (żeby jeden związek nie zajmował kilku miejsc w rankingu) i m/z z listy wykluczeń (domyślnie jon matrycy FMP-10 555.2231 — jego rozkład odzwierciedla nałożenie matrycy, nie biologię).",
+    description: "Zostawia tylko \"prawdziwe\", wyraźne piki: SNR ≥ próg, FWHM w zakresie zgodnym z rozdzielczością aparatu (tu ~0.09 Da @ 375 do ~0.16 Da @ 950 — dużo węższe piki to zwykle szpilki szumu, dużo szersze to zlane piki), R² dopasowania ≥ próg (0 = bez progu). Opcjonalnie usuwa piki oznaczone jako izotop M+1/M+2 (żeby jeden związek nie zajmował kilku miejsc w rankingu) i m/z z listy wykluczeń (domyślnie jon matrycy FMP-10 555.2231 — jego rozkład odzwierciedla nałożenie matrycy, nie biologię). Drugie wyjście \"piki (widmo)\" to widmo wyzerowane poza oknami pików (ta sama siatka m/z) — do węzłów domeny Widmo (Łączenie, Lista m/z, Zapis…). Przycisk w węźle kopiuje listę m/z pików.",
     domain: "markery", stage: "przetwarzanie",
     inputs: [{ id: "in", label: "piki", kind: "piki" }],
-    outputs: [{ id: "out", label: "piki", kind: "piki" }],
+    outputs: [{ id: "out", label: "piki", kind: "piki" }, { id: "spec", label: "piki (widmo)", kind: "widmo" }],
+    selectOutput: (v, socketId) => (socketId === "spec" && v.kind === "piki" ? pikiToWidmo(v) : v),
     params: [
       { key: "snr_min", label: "SNR (min.)", min: 0, max: 50, step: 0.5, default: 5 },
       { key: "fwhm_min", label: "FWHM min. [Da]", min: 0, max: 1, step: 0.005, default: 0.03 },

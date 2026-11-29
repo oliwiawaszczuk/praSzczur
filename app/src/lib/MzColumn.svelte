@@ -362,17 +362,12 @@
   .cb-input:hover { border-color: rgba(255,201,81,0.5); }
   .cb-label { font-size: 0.68rem; color: rgba(255,255,255,0.55); }
 
+  /* no inner scroll — the whole column grows, scrolled by .wmz-wrap in WieleMz */
   .tissue-list {
-    flex: 1;
-    min-height: 0;
     margin-top: 12px;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    overflow-y: auto;
-    overflow-x: hidden;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255,255,255,0.1) transparent;
   }
 
   .tissue-card {

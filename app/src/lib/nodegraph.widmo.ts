@@ -124,7 +124,8 @@ function asWidmo(v: NodeValue, socketLabel: string): WidmoValue | { error: strin
 }
 
 function sameMzGrid(a: WidmoValue, b: WidmoValue): boolean {
-  return a.mz.length === b.mz.length;
+  const n = a.mz.length;
+  return n === b.mz.length && (n === 0 || (Math.abs(a.mz[0] - b.mz[0]) < 1e-6 && Math.abs(a.mz[n - 1] - b.mz[n - 1]) < 1e-6));
 }
 
 const WIDMO_NODE_TYPES: NodeTypeDef[] = [
@@ -181,7 +182,7 @@ const WIDMO_NODE_TYPES: NodeTypeDef[] = [
   {
     id: "widmo/combine",
     label: "Łączenie",
-    description: "Łączy wiele widm (tej samej tkanki, tej samej siatki m/z) w jedno: suma/średnia/maksimum/różnica (pierwsze podłączone wejście minus wszystkie pozostałe).",
+    description: "Łączy dowolnie wiele widm (z dowolnych segmentów i tkanek — liczy się tylko wspólna siatka m/z) w jedno: suma/średnia/maksimum/różnica (pierwsze podłączone wejście minus wszystkie pozostałe).",
     domain: "widmo", stage: "przetwarzanie",
     inputs: [{ id: "in", label: "widma", kind: "widmo", multi: true }],
     outputs: [{ id: "out", label: "widmo", kind: "widmo" }],
@@ -192,16 +193,17 @@ const WIDMO_NODE_TYPES: NodeTypeDef[] = [
       if (results.some((r) => !sameMzGrid(results[0], r))) {
         return { ok: false, error: "podłączone widma mają różne siatki m/z — ujednolić (np. ten sam bin size) przed łączeniem" };
       }
-      const tissueId = results[0].tissueId;
-      if (results.some((r) => r.tissueId !== tissueId)) {
-        return { ok: false, error: "podłączone widma pochodzą z różnych tkanek" };
-      }
+      // Spectra are plain 1D vectors on a shared m/z axis — their origin (tissue/segment) does not
+      // matter, so mixing tissues is allowed; tissue fields just describe where they came from.
+      const tissueIds = [...new Set(results.map((r) => r.tissueId))];
+      const tissueLabels = [...new Set(results.map((r) => r.tissueLabel))];
+      const tissueId = tissueIds.join("+");
       const mode = (node.params.mode as WidmoCombineMode) ?? "sum";
       const intensity = results.length === 1 ? results[0].intensity : combineVectors(results.map((r) => r.intensity), mode);
       return {
         ok: true,
         value: {
-          kind: "widmo", tissueId, tissueLabel: results[0].tissueLabel,
+          kind: "widmo", tissueId, tissueLabel: tissueLabels.join(" + "),
           label: `Łączenie (${WIDMO_COMBINE_MODE_LABELS[mode]})`,
           mz: results[0].mz, intensity,
           mode: results.length === 1 ? results[0].mode : mode,

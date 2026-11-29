@@ -475,6 +475,19 @@ const OBRAZ_NODE_TYPES: NodeTypeDef[] = [
     },
   },
   {
+    id: "obraz/export_png",
+    label: "Zapis PNG",
+    description: "Zapisuje podłączoną mapę jako obraz PNG (aktualna paleta kolorów z Ustawień, piksele poza tkanką przezroczyste). Kliknij \"Zapisz PNG\" w węźle — plik trafia do pobranych. Skala powiększa obraz całkowitą krotnością (bez wygładzania). Węzeł czysto wyjściowy.",
+    domain: "obraz", stage: "wynik",
+    inputs: [{ id: "in", label: "mapa", kind: "mapa" }],
+    outputs: [],
+    params: [{ key: "scale", label: "skala [×]", min: 1, max: 20, step: 1, default: 8 }],
+    evaluate(_node, inputs) {
+      if (!asMapa(inputs.in[0])) return { ok: false, error: NEED_MAP };
+      return { ok: false, error: "węzeł wyjściowy — brak wyniku liczbowego" };
+    },
+  },
+  {
     id: "obraz/method_noise",
     label: "Szum metody",
     detail: "przed − po",

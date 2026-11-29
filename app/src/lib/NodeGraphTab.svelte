@@ -5,6 +5,7 @@
   import DualRange from "$lib/DualRange.svelte";
   import CurveEditor from "$lib/CurveEditor.svelte";
   import IonCanvas from "$lib/IonCanvas.svelte";
+  import { renderToCanvas } from "$lib/colormap";
   import PixelMapZoomModal from "$lib/PixelMapZoomModal.svelte";
   import SegLabelCanvas from "$lib/SegLabelCanvas.svelte";
   import SegmentMaskCanvas from "$lib/SegmentMaskCanvas.svelte";
@@ -639,8 +640,24 @@
     return 210;
   }
 
+  /** Zapis mapy jako PNG (aktualna paleta, tło poza tkanką przezroczyste, skalowanie bez wygładzania). */
+  function exportMapPng(m: MapaValue, scale: number): void {
+    const src = document.createElement("canvas");
+    renderToCanvas(src.getContext("2d")!, m.data, m.mask);
+    const out = document.createElement("canvas");
+    out.width = src.width * scale;
+    out.height = src.height * scale;
+    const ctx = out.getContext("2d")!;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(src, 0, 0, out.width, out.height);
+    const a = document.createElement("a");
+    a.href = out.toDataURL("image/png");
+    a.download = `${m.tissueLabel || "mapa"}.png`;
+    a.click();
+  }
+
   /** Węzły czysto podglądowe — brak wartości wyjściowej, więc nie pokazują błędu "brak wyniku". */
-  const PREVIEW_ONLY_TYPES = new Set(["widmo/compare", "widmo/mz_list", "analiza/top_mz", "markery/table", "obraz/quality"]);
+  const PREVIEW_ONLY_TYPES = new Set(["widmo/compare", "widmo/mz_list", "analiza/top_mz", "markery/table", "obraz/quality", "obraz/export_png"]);
 
   /** Wysokość listy parametrów renderowanej przez snippet `paramList` (bez wolnych tekstowych). */
   function paramsHeight(node: GraphNode): number {
@@ -779,6 +796,8 @@
       h += paramsHeight(node) + 300 + 8 + 34 * 2 + 16;
     } else if (node.type === "obraz/quality") {
       h += 230;
+    } else if (node.type === "obraz/export_png") {
+      h += paramsHeight(node) + 34 + 40;
     } else if (node.type.startsWith("obraz/")) {
       h += paramsHeight(node) + 34;
       if (node.type === "obraz/objects") h += 140;
@@ -3601,6 +3620,13 @@
                 {#if pk && node.type === "markery/peak_filter"}
                   <span class="preview-result">{pk.label}</span>
                 {/if}
+                {#if pk}
+                  {@const listText = formatMzListText(pk.peaks.map((p) => p.mz).sort((x, y) => x - y), mzListDecimals())}
+                  <button class="run-btn" onpointerdown={(e) => e.stopPropagation()}
+                          onclick={() => copyMzList(node, listText)}>
+                    {mzListCopyStatus[node.id] ? "Skopiowano ✓" : `Kopiuj listę m/z (${pk.peaks.length})`}
+                  </button>
+                {/if}
               {/if}
             {:else if node.type === "markery/matrix"}
               <label class="field">
@@ -3724,6 +3750,18 @@
                 {:else}
                   <div class="mz-preview-empty">{qo && !qo.ok ? qo.error : "podłącz mapę"}</div>
                 {/if}
+              {/if}
+            {:else if node.type === "obraz/export_png"}
+              {@render paramList(node, OBRAZ_PARAM_LABELS)}
+              {#if true}
+                {@const xe = inputsFor(node, "in")[0]}
+                {@const xo = xe ? evalEdge(xe) : null}
+                {@const xm = xo?.ok && xo.value.kind === "mapa" ? xo.value : null}
+                <button class="run-btn save-btn" onpointerdown={(e) => e.stopPropagation()}
+                        disabled={!xm}
+                        onclick={() => xm && exportMapPng(xm, Number(node.params.scale) || 8)}>
+                  Zapisz PNG
+                </button>
               {/if}
             {:else if node.type.startsWith("obraz/")}
               {@render paramList(node, OBRAZ_PARAM_LABELS)}

@@ -220,12 +220,13 @@
     min-height: 0;
     display: flex;
     flex-direction: row;
-    align-items: stretch;
+    /* one shared scroll for all columns: vertical scroll moves every column
+       together, so headers/controls scroll away and tissues get the full height */
+    align-items: flex-start;
     gap: 16px;
     padding: 16px;
     box-sizing: border-box;
-    overflow-x: auto;
-    overflow-y: hidden;
+    overflow: auto;
     scrollbar-width: thin;
     scrollbar-color: rgba(255,255,255,0.12) transparent;
   }
