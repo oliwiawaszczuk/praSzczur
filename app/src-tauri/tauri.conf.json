@@ -31,7 +31,8 @@
     "active": true,
     "targets": "all",
     "resources": {
-      "../sidecar/main.py": "sidecar/main.py"
+      "../sidecar/main.py": "sidecar/main.py",
+      "../sidecar/lcms_api.py": "sidecar/lcms_api.py"
     },
     "icon": [
       "icons/32x32.png",

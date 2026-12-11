@@ -12,13 +12,16 @@ project_root = Path(SPECPATH).parents[1]  # app/sidecar/ → app/ → praSzczur/
 
 a = Analysis(
     [str(project_root / "app" / "sidecar" / "main.py")],
-    pathex=[str(project_root)],
+    pathex=[str(project_root), str(project_root / "app" / "sidecar")],
     binaries=[],
     datas=[],
     hiddenimports=[
         "src.msi",
         "src.msi.loader",
         "src.msi.constants",
+        "src.msi.mgf",
+        "src.msi.lcms_features",
+        "lcms_api",
         "pyimzml",
         "pyimzml.ImzMLParser",
         "fastapi",

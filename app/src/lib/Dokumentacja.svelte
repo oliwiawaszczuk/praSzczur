@@ -44,6 +44,7 @@
   import "$lib/nodegraph.analiza";
   import "$lib/nodegraph.markery";
   import "$lib/nodegraph.obraz";
+  import "$lib/nodegraph.lcms";
 
   marked.setOptions({ gfm: true, breaks: true });
 

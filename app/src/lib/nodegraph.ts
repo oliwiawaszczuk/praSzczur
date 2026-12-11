@@ -64,9 +64,17 @@ export const PORT_KIND_LABELS: Record<PortKind, string> = {
 };
 
 export type NodeStage = "dane" | "przetwarzanie" | "wynik";
-export type NodeDomain = "widmo" | "mapa" | "segmentacja" | "analiza" | "markery" | "obraz";
+export type NodeDomain = "widmo" | "mapa" | "segmentacja" | "analiza" | "markery" | "obraz" | "lcms";
 
-export const DOMAIN_ORDER: NodeDomain[] = ["widmo", "mapa", "obraz", "segmentacja", "analiza", "markery"];
+export const DOMAIN_ORDER: NodeDomain[] = ["lcms", "widmo", "mapa", "obraz", "segmentacja", "analiza", "markery"];
+
+/** Domeny widoczne w palecie zależnie od typu workspace'u (workspace.svelte.ts: WorkspaceKind).
+ * Workspace LC-MS nie ma pikseli, więc domeny oparte na mapach/segmentach są ukryte;
+ * obrazowanie nie ma próbek .mgf, więc ukryta jest domena "lcms". */
+export const DOMAINS_BY_KIND: Record<"imzml" | "lcms", NodeDomain[]> = {
+  imzml: ["widmo", "mapa", "obraz", "segmentacja", "analiza", "markery"],
+  lcms: ["lcms", "widmo", "analiza"],
+};
 export const DOMAIN_LABELS: Record<NodeDomain, string> = {
   widmo: "Widmo",
   mapa: "Mapa pikseli",
@@ -74,6 +82,7 @@ export const DOMAIN_LABELS: Record<NodeDomain, string> = {
   analiza: "Analiza grup",
   markery: "Markery przestrzenne",
   obraz: "Analiza obrazu (mapa)",
+  lcms: "LC-MS (próbki .mgf)",
 };
 export const STAGE_ORDER: NodeStage[] = ["dane", "przetwarzanie", "wynik"];
 export const STAGE_LABELS: Record<NodeStage, string> = {
@@ -191,6 +200,8 @@ export interface ZestawProcessCache {
   inputSignature: string;
   mz: number[];
   samples: ZestawSample[];
+  /** Patrz ZestawValue.featureLabels. */
+  featureLabels?: string[];
 }
 
 /** Wynik ręcznego "Przetwórz" węzła analiza/pls_da. */
@@ -255,6 +266,8 @@ export interface GraphNode {
   zestawCache?: ZestawProcessCache;
   /** "analiza/pls_da": wynik ostatniego "Przetwórz". */
   plsCache?: PlsProcessCache;
+  /** "lcms/set_samples": zaznaczone id próbek .mgf (kolejność = kolejność w zakładce Próbki). */
+  lcmsSampleIds?: string[];
   /** "markery/peaks": lista pików z ostatniego "Przetwórz". */
   peaksCache?: { inputSignature: string; peaks: PeakInfo[] };
   /** "markery/matrix": id i podsumowanie macierzy zbudowanej w sidecarze. */
@@ -375,6 +388,8 @@ export interface WidmoValue {
   intensity: number[];
   mode: SavedSpectrum["mode"];
   sources: SavedSpectrumSource[];
+  /** Patrz ZestawValue.featureLabels — przenoszone do beta PLS-DA i tabeli Top m/z. */
+  featureLabels?: string[];
 }
 
 /** Zestaw widm-próbek na wspólnej osi `mz` — patrz komentarz przy `PortKind`.
@@ -384,6 +399,9 @@ export interface ZestawValue {
   label: string;
   mz: number[];
   samples: ZestawSample[];
+  /** Zestaw cech NIE-widmowych (LC-MS: prekursor × RT) — `mz[i]` to masa cechy (rosnąco,
+   * może się powtarzać dla różnych RT), a to jej czytelny opis. Brak = zwykła oś m/z widma. */
+  featureLabels?: string[];
 }
 
 /** Pik wykryty na widmie (src/msi/peaks.py: describe_peaks). `isotope_of` — m/z piku
@@ -462,6 +480,10 @@ export interface EvalContext {
   savedSpectrumExists: (id: string) => boolean;
   /** Mapy kolumn macierzy markerów (/markers/image), klucz = `${matrixId}|${peak}`. */
   markerImageCache?: Record<string, IonImageResponse>;
+  /** Workspace LC-MS: id wszystkich włączonych próbek (uniwersum cech, patrz nodegraph.lcms.ts). */
+  lcmsUniverse?: string[];
+  /** Workspace LC-MS: etykiety próbek z zakładki Próbki, id → nazwa. */
+  lcmsLabels?: Record<string, string>;
 }
 
 export type EvalOutcome =

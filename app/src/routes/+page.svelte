@@ -19,7 +19,11 @@
   import NotatkiTab from "$lib/NotatkiTab.svelte";
   import Dokumentacja from "$lib/Dokumentacja.svelte";
   import FloatingNotePad from "$lib/FloatingNotePad.svelte";
-  import { loadWorkspaces, wsGet, wsSet } from "$lib/workspace.svelte";
+  import LcmsProbki from "$lib/LcmsProbki.svelte";
+  import LcmsSkany from "$lib/LcmsSkany.svelte";
+  import LcmsWidma from "$lib/LcmsWidma.svelte";
+  import { loadLcmsSamples } from "$lib/lcms.svelte";
+  import { loadWorkspaces, wsGet, wsSet, isLcmsWorkspace } from "$lib/workspace.svelte";
   import { loadAppSettings } from "$lib/appSettings.svelte";
   import { loadAppDocs } from "$lib/appdocs.svelte";
   import { consumeTabRequest } from "$lib/graphInsert.svelte";
@@ -29,7 +33,7 @@
   import "@fontsource/jetbrains-mono/600.css";
 
   type AppState = "booting" | "ready" | "error";
-  type Tab = "dane" | "zestawDanych" | "mz" | "preprocessing" | "widma" | "prewidma" | "nodegraph" | "tablica" | "notatki" | "dokumentacja" | "settings";
+  type Tab = "dane" | "zestawDanych" | "mz" | "preprocessing" | "widma" | "prewidma" | "probki" | "skany" | "nodegraph" | "tablica" | "notatki" | "dokumentacja" | "settings";
   type MzSubTab = "mz" | "grupy" | "laczenie" | "zapisane";
 
   const TABS: { key: Tab; label: string }[] = [
@@ -45,6 +49,22 @@
     { key: "dokumentacja",  label: "Dokumentacja" },
     { key: "settings",   label: "Ustawienia" },
   ];
+
+  // Workspace LC-MS (pliki .mgf — bez pikseli/tkanek): zakładki obrazowania są
+  // ukryte i NIEzamontowane (nie odpytują sidecara o dane imzML), w ich miejsce
+  // Próbki/Skany, a "Widma" pokazuje widma sumaryczne próbek (LcmsWidma).
+  const LCMS_TABS: { key: Tab; label: string }[] = [
+    { key: "probki",        label: "Próbki" },
+    { key: "skany",         label: "Skany" },
+    { key: "widma",         label: "Widma" },
+    { key: "nodegraph",     label: "Node Graph" },
+    { key: "tablica",       label: "Tablica" },
+    { key: "notatki",       label: "Notatki" },
+    { key: "dokumentacja",  label: "Dokumentacja" },
+    { key: "settings",      label: "Ustawienia" },
+  ];
+  let lcms = $state(false);
+  let visibleTabs = $derived(lcms ? LCMS_TABS : TABS.filter((t) => t.key !== "preprocessing"));
 
   const MZ_SUBTABS: { key: MzSubTab; label: string }[] = [
     { key: "mz",       label: "m/z" },
@@ -117,8 +137,10 @@
       await loadAppSettings();
       await loadAppDocs();
 
+      lcms = isLcmsWorkspace();
       // Load all persisted state — dopiero po wczytaniu workspace
-      activeTab    = wsGet<Tab>("app_activeTab", "dane");
+      activeTab    = wsGet<Tab>("app_activeTab", lcms ? "probki" : "dane");
+      if (!visibleTabs.some((t) => t.key === activeTab)) activeTab = visibleTabs[0].key;
       mzSubTab     = wsGet<MzSubTab>("app_mzSubTab", "mz");
       tissueLabels = wsGet("dane_tissueLabels", {});
       lastMz       = wsGet("app_lastMz", null);
@@ -130,8 +152,9 @@
 
       bootProgress = 100;
       await new Promise(r => setTimeout(r, 400));
+      if (lcms) await loadLcmsSamples();
       state = "ready";
-      const ds = await fetchDatasetStatus();
+      const ds = lcms ? null : await fetchDatasetStatus();
       if (ds && ds.mz_min > 0 && ds.mz_max > 0) {
         mzMin = ds.mz_min;
         mzMax = ds.mz_max;
@@ -238,7 +261,7 @@
 
       <!-- Zakładki nad contentem -->
       <div class="tabbar">
-        {#each TABS.filter(t => t.key !== "preprocessing") as t}
+        {#each visibleTabs as t}
           <button
             class="tab"
             class:active={activeTab === t.key}
@@ -250,7 +273,7 @@
       </div>
 
       <!-- Podzakładki zakładki m/z (m/z / Grupy / Łączenie / Zapisane) -->
-      {#if activeTab === "mz"}
+      {#if activeTab === "mz" && !lcms}
         <div class="subtabbar">
           {#each MZ_SUBTABS as st}
             <button
@@ -265,6 +288,17 @@
       {/if}
 
       <!-- Content zakładki — zawsze zamontowane, ukrywane przez CSS -->
+      {#if lcms}
+      <main class="content" class:hidden={activeTab !== "probki"}>
+        <LcmsProbki />
+      </main>
+      <main class="content" class:hidden={activeTab !== "skany"}>
+        <LcmsSkany visible={activeTab === "skany"} />
+      </main>
+      <main class="content" class:hidden={activeTab !== "widma"}>
+        <LcmsWidma visible={activeTab === "widma"} />
+      </main>
+      {:else}
       <main class="content" class:hidden={activeTab !== "dane"}>
         <DaneTab
           onlabelschange={(labels) => { tissueLabels = { ...labels }; }}
@@ -320,6 +354,7 @@
       <main class="content" class:hidden={activeTab !== "prewidma"}>
         <PreWidma tissues={tissueIds} activeMz={lastMz} activeTol={lastTol} {tissueLabels} {dispMin} {dispMax} {invertColors} {filekey} {tissueVmax} mapDataset={lastDataset} visible={activeTab === "prewidma"} />
       </main>
+      {/if}
       <main class="content" class:hidden={activeTab !== "nodegraph"}>
         <NodeGraphTab visible={activeTab === "nodegraph"} />
       </main>

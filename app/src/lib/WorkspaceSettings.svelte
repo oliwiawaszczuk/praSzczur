@@ -27,7 +27,7 @@
     savedMapsList, loadSavedMaps, savedMapsLoaded, fetchSavedMapData, type SavedPixelMap, type SavedPixelMapMeta,
   } from "$lib/savedPixelMaps.svelte";
   import { savedSpectraList, loadSavedSpectra, savedSpectraLoaded } from "$lib/spectraLibrary.svelte";
-  import { activeWorkspace } from "$lib/workspace.svelte";
+  import { activeWorkspace, isLcmsWorkspace, type WorkspaceKind } from "$lib/workspace.svelte";
   import { COLORMAPS, COLORMAP_SETTING_KEY, activeColormapId, colormapGradientCss } from "$lib/colormap";
 
   // ── Czułość zoomu/przesuwania płótna — GLOBALNA, współdzielona przez
@@ -44,6 +44,7 @@
 
   let creating   = $state(false);
   let newName    = $state("");
+  let newKind    = $state<WorkspaceKind>("imzml");
   let busy       = $state(false);
   let errorMsg   = $state("");
   let renamingId = $state<string | null>(null);
@@ -57,7 +58,7 @@
   async function doCreate() {
     if (!newName.trim()) return;
     busy = true; errorMsg = "";
-    try { await createWorkspace(newName.trim()); }
+    try { await createWorkspace(newName.trim(), newKind); }
     catch (e) { errorMsg = (e as Error).message; busy = false; }
   }
 
@@ -358,6 +359,10 @@
       <div class="create-row">
         <input class="field-input" type="text" placeholder="nazwa workspace" bind:value={newName}
                onkeydown={(e) => e.key === "Enter" && doCreate()} />
+        <select class="field-input kind-select" bind:value={newKind} title="Rodzaj danych workspace'u">
+          <option value="imzml">Obrazowanie (imzML)</option>
+          <option value="lcms">LC-MS (pliki .mgf)</option>
+        </select>
         <button class="btn-primary-sm" onclick={doCreate} disabled={busy || !newName.trim()}>Utwórz</button>
         <button class="btn-secondary" onclick={() => { creating = false; newName = ""; }}>Anuluj</button>
       </div>
@@ -379,7 +384,7 @@
               {w.name}{#if isActive}<span class="ws-active-badge">aktywny</span>{/if}
             </button>
           {/if}
-          <span class="ws-meta">zmieniony {fmtDate(w.updatedAt)}</span>
+          <span class="ws-meta">{w.kind === "lcms" ? "LC-MS" : "imzML"} · zmieniony {fmtDate(w.updatedAt)}</span>
           <div class="ws-actions">
             <button class="icon-btn" title="Zmień nazwę" onclick={() => startRename(w.id, w.name)}>✎</button>
             <button class="icon-btn" title="Eksportuj" onclick={() => doExport(w.id)}>↑</button>
@@ -390,6 +395,7 @@
     </div>
   </div>
 
+  {#if !isLcmsWorkspace()}
   <div class="card">
     <div class="card-header">
       <span class="card-title">Zestawy danych</span>
@@ -432,6 +438,7 @@
       {/each}
     </div>
   </div>
+  {/if}
 
   <div class="card">
     <div class="card-header">
@@ -472,6 +479,7 @@
     </div>
   </div>
 
+  {#if !isLcmsWorkspace()}
   <div class="card">
     <div class="card-header">
       <span class="card-title">Zestawy grup m/z</span>
@@ -508,6 +516,7 @@
       {/each}
     </div>
   </div>
+  {/if}
 
   </div>
 
@@ -701,6 +710,7 @@
   .btn-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
 
   .create-row { display: flex; gap: 6px; margin-bottom: 10px; }
+  .kind-select { flex: 0 0 auto; width: auto; }
   .field-input {
     flex: 1; background: #1a1a1a; border: 1px solid rgba(255,255,255,0.1);
     border-radius: 7px; color: #f0f0f0; font-size: 0.75rem; padding: 6px 9px;

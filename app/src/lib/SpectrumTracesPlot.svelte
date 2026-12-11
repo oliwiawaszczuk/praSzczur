@@ -10,6 +10,8 @@
     color: string;
     /** Rysuj jako punkty (znaczniki wybranych m/z), nie jako linię. */
     markers?: boolean;
+    /** Rysuj jako pionowe kreski od zera (widma centroidowe, np. MS/MS z LC-MS). */
+    sticks?: boolean;
   }
 </script>
 
@@ -36,6 +38,14 @@
 
   let plotDiv = $state<HTMLDivElement | null>(null);
 
+  /** Kreska od 0 do y per pik: punkty (m, 0), (m, y), przerwa — jedna linia Plotly. */
+  function stickXY(mz: number[], y: number[]): { x: (number | null)[]; y: (number | null)[] } {
+    const xs: (number | null)[] = [];
+    const ys: (number | null)[] = [];
+    for (let i = 0; i < mz.length; i++) xs.push(mz[i], mz[i], null), ys.push(0, y[i], null);
+    return { x: xs, y: ys };
+  }
+
   $effect(() => {
     if (!plotDiv) return;
     traces; normMode; compact;
@@ -47,8 +57,7 @@
     const userZoomedY = savedYRange && existingLayout?.yaxis?.autorange !== true;
 
     const data: Plotly.Data[] = [...traces].reverse().map((t) => ({
-      x: t.mz,
-      y: normalizeVector(t.intensity, normMode),
+      ...(t.sticks ? stickXY(t.mz, normalizeVector(t.intensity, normMode)) : { x: t.mz, y: normalizeVector(t.intensity, normMode) }),
       type: "scatter" as const,
       mode: (t.markers ? "markers" : "lines") as "markers" | "lines",
       name: t.label,

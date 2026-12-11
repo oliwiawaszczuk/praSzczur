@@ -26,7 +26,7 @@
   } from "$lib/spectraLibrary.svelte";
   import {
     NODE_TYPES, nodeTypeList, ionQueryKey, defaultGraph, defaultParamsFor, makeId, evaluateGraphNode, wouldCreateCycle,
-    PORT_KIND_COLORS, PORT_KIND_LABELS, DOMAIN_ORDER, DOMAIN_LABELS, STAGE_ORDER, STAGE_LABELS, DEFAULT_CURVE_POINTS,
+    PORT_KIND_COLORS, PORT_KIND_LABELS, DOMAIN_ORDER, DOMAINS_BY_KIND, DOMAIN_LABELS, STAGE_ORDER, STAGE_LABELS, DEFAULT_CURVE_POINTS,
     type Graph, type GraphNode, type GraphEdge, type GraphViewport, type PortKind, type PortSocketDef,
     type MapaValue, type SegmentValue, type WidmoValue, type CurvePoint, type EvalOutcome, type EvalContext, type NodeTypeDef,
     type GraphTextNote, type NodeParamDef, type ZestawValue,
@@ -68,6 +68,10 @@
   import "$lib/nodegraph.analiza";
   import "$lib/nodegraph.markery";
   import "$lib/nodegraph.obraz";
+  import "$lib/nodegraph.lcms";
+  import { LCMS_PARAM_LABELS, lcmsZestawParams, lcmsSetSignature } from "$lib/nodegraph.lcms";
+  import { lcmsSamples, sampleUi, sampleLabel, sampleGroups, enabledSampleIds, fetchLcmsZestaw } from "$lib/lcms.svelte";
+  import { activeWorkspaceKind } from "$lib/workspace.svelte";
   import { OBRAZ_INFO, OBRAZ_PARAM_LABELS, qualityOf } from "$lib/nodegraph.obraz";
   import type { ObjectStats } from "$lib/imageOps";
 
@@ -210,9 +214,12 @@
   let sidebarOpen = $state(wsGet(LS_SIDEBAR, true));
   $effect(() => { wsSet(LS_SIDEBAR, sidebarOpen); });
 
+  // Paleta pokazuje tylko domeny pasujące do typu workspace'u (LC-MS bez map/segmentów).
+  const allowedDomains = new Set(DOMAINS_BY_KIND[activeWorkspaceKind()]);
   let groupedNodeTypes = $derived.by(() => {
     const groups: { domain: string; label: string; stages: { label: string; items: NodeTypeDef[] }[] }[] = [];
     for (const dom of DOMAIN_ORDER) {
+      if (!allowedDomains.has(dom)) continue;
       const domItems = nodeTypeList().filter((t) => t.domain === dom);
       if (domItems.length === 0) continue;
       const stages = STAGE_ORDER
@@ -452,9 +459,13 @@
   // liczenia całego grafu rósł do O(N²) (albo gorzej) przy każdym renderze.
   // Jedna współdzielona mapa memo, przeliczana raz per zmianę grafu/danych
   // wejściowych, sprowadza to do O(N+E) — każdy node liczony dokładnie raz.
+  // Workspace LC-MS: uniwersum próbek (cechy liczone na wszystkich włączonych) i ich etykiety.
+  let lcmsUniverse = $derived(enabledSampleIds());
+  let lcmsLabels = $derived(Object.fromEntries(lcmsSamples().map((s) => [s.id, sampleLabel(s.id)])));
+
   let evalMemo = $derived.by(() => {
     const memo = new Map<string, EvalOutcome>();
-    const ctx: EvalContext = { ionCache: ionData, tissueLabels: wsGet<Record<string, string>>("dane_tissueLabels", {}), mapCache: mapData, savedMapExists, spectrumCache: spectrumData, savedSpectrumExists, markerImageCache: markerImgData };
+    const ctx: EvalContext = { ionCache: ionData, tissueLabels: wsGet<Record<string, string>>("dane_tissueLabels", {}), mapCache: mapData, savedMapExists, spectrumCache: spectrumData, savedSpectrumExists, markerImageCache: markerImgData, lcmsUniverse, lcmsLabels };
     for (const n of graph.nodes) evaluateGraphNode(graph, n.id, ctx, memo);
     return memo;
   });
@@ -622,6 +633,7 @@
     if (node.type === "widmo/compare") return 260;
     if (node.type === "widmo/mz_list") return 260;
     if (node.type === "widmo/save_spectrum") return 230;
+    if (node.type === "lcms/set_samples") return 260;
     if (node.type === "analiza/set_tissues") return 250;
     if (node.type === "analiza/set_segments") return 240;
     if (node.type === "analiza/set_spectra") return 230;
@@ -763,6 +775,9 @@
       h += 40 + 34; // pole z listą m/z do skopiowania + przycisk "Kopiuj"
     } else if (node.type === "widmo/save_spectrum") {
       h += 30 + 34 + 16;
+    } else if (node.type === "lcms/set_samples") {
+      const nParams = node.params.feature === "summed" ? 1 : 4;
+      h += 40 + 40 * nParams + 26 + Math.min(150, lcmsSamples().length * 20 + 10) + 34 + 16;
     } else if (node.type === "analiza/set_tissues") {
       const ds = String(node.params.dataset ?? "");
       h += 34 + 34 + Math.min(150, (tissuesByDataset[ds]?.length ?? 1) * 20 + 10) + 34 + 16;
@@ -1457,6 +1472,7 @@
       node.params = { ...node.params, dataset: activeDatasetId() };
       ensureDatasetTissues(activeDatasetId());
     }
+    if (typeId === "lcms/set_samples") node.lcmsSampleIds = [];
     if (typeId === "analiza/set_segments") node.params = { ...node.params, dataset: activeDatasetId() || RAW_DATASET_ID };
     if (typeId === "markery/matrix") node.params = { ...node.params, dataset: RAW_DATASET_ID };
     if (typeId === "markery/peak_filter") node.excludeMz = String(FMP10_LOCK_MZ);
@@ -1631,6 +1647,7 @@
 
   let filteredTypes = $derived(
     nodeTypeList().filter((t) => {
+      if (!allowedDomains.has(t.domain)) return false;
       if (pendingConn && !typeAcceptsConn(t, pendingConn)) return false;
       const q = paletteFilter.trim().toLowerCase();
       if (!q) return true;
@@ -2166,6 +2183,41 @@
     }
   }
 
+  function toggleLcmsSample(node: GraphNode, id: string) {
+    const picked = new Set(node.lcmsSampleIds ?? []);
+    if (picked.has(id)) picked.delete(id); else picked.add(id);
+    patchNode(node.id, { lcmsSampleIds: lcmsSamples().map((s) => s.id).filter((x) => picked.has(x)) });
+  }
+
+  function pickLcmsGroup(node: GraphNode, group: string) {
+    patchNode(node.id, {
+      lcmsSampleIds: lcmsSamples().filter((s) => sampleUi(s.id).enabled && sampleUi(s.id).group === group).map((s) => s.id),
+    });
+  }
+
+  async function runLcmsSetNode(node: GraphNode) {
+    const ids = node.lcmsSampleIds ?? [];
+    if (ids.length === 0) { setAnalizaStatus(node.id, "zaznacz przynajmniej jedną próbkę"); return; }
+    const universe = lcmsUniverse;
+    runningNodeId = node.id;
+    setAnalizaStatus(node.id, "liczenie cech…");
+    try {
+      const res = await fetchLcmsZestaw(ids, universe, lcmsZestawParams(node.params));
+      patchNode(node.id, {
+        zestawCache: {
+          inputSignature: lcmsSetSignature(ids, universe, node.params), mz: res.mz,
+          samples: res.samples.map((s) => ({ label: sampleLabel(s.id), tissueId: s.id, intensity: s.intensity })),
+          featureLabels: res.labels ?? undefined,
+        },
+      });
+      setAnalizaStatus(node.id, `gotowe — ${res.samples.length} próbek × ${res.mz.length} ${res.labels ? "cech" : "m/z"} (uniwersum: ${universe.length})`);
+    } catch (e) {
+      setAnalizaStatus(node.id, e instanceof Error ? e.message : String(e));
+    } finally {
+      runningNodeId = null;
+    }
+  }
+
   async function runSetSegmentsNode(node: GraphNode) {
     const edges = inputsFor(node, "in");
     if (edges.length === 0) { setAnalizaStatus(node.id, "podłącz segmenty"); return; }
@@ -2224,8 +2276,14 @@
     if (typeof src === "string") { setAnalizaStatus(node.id, src); return; }
     runningNodeId = node.id;
     setAnalizaStatus(node.id, "");
+    // Cechy LC-MS (prekursor × RT) to nie widmo — oś nieregularna, więc bez przycinania
+    // zakresu, wygładzania i linii bazowej; zostaje sama normalizacja (etykiety cech bez zmian).
+    const features = !!src.featureLabels;
     try {
-      const res = await fetchSetPreprocess(src.mz, src.samples.map((s) => s.intensity), {
+      const res = await fetchSetPreprocess(src.mz, src.samples.map((s) => s.intensity), features ? {
+        mz_min: src.mz[0], mz_max: src.mz[src.mz.length - 1], smooth_window: 0, baseline_iterations: 0,
+        normalize: String(node.params.normalize ?? "tic"),
+      } : {
         mz_min: Number(node.params.mz_min ?? 300), mz_max: Number(node.params.mz_max ?? 1500),
         smooth_window: Math.round(Number(node.params.smooth_window ?? 3)),
         baseline_iterations: Math.round(Number(node.params.baseline_iterations ?? 40)),
@@ -2235,9 +2293,12 @@
         zestawCache: {
           inputSignature: preprocessSignature(src, node.params), mz: res.mz,
           samples: src.samples.map((s, i) => ({ ...s, intensity: res.samples[i] })),
+          featureLabels: features ? src.featureLabels : undefined,
         },
       });
-      setAnalizaStatus(node.id, `gotowe — ${res.mz.length} m/z (${res.mz[0]}–${res.mz[res.mz.length - 1]})`);
+      setAnalizaStatus(node.id, features
+        ? `gotowe — ${res.mz.length} cech, tylko normalizacja (cechy prekursorowe)`
+        : `gotowe — ${res.mz.length} m/z (${res.mz[0]}–${res.mz[res.mz.length - 1]})`);
     } catch (e) {
       setAnalizaStatus(node.id, e instanceof Error ? e.message : String(e));
     } finally {
@@ -3477,6 +3538,38 @@
                   </button>
                 {/if}
               {/if}
+            {:else if node.type === "lcms/set_samples"}
+              {@const lp = NODE_TYPES[node.type].params}
+              {@render selParam(node, lp[0], LCMS_PARAM_LABELS)}
+              {#if node.params.feature === "summed"}
+                {@render numParam(node, lp[5])}
+              {:else}
+                {@render selParam(node, lp[1], LCMS_PARAM_LABELS)}
+                {@render numParam(node, lp[2])}
+                {@render numParam(node, lp[3])}
+                {@render numParam(node, lp[4])}
+              {/if}
+              <div class="lcms-groups" onpointerdown={(e) => e.stopPropagation()}>
+                {#each sampleGroups() as g (g)}
+                  <button class="lcms-group-btn" onclick={() => pickLcmsGroup(node, g)} title="Zaznacz włączone próbki grupy">{g}</button>
+                {:else}
+                  <span class="combine-list-empty">nadaj grupy w zakładce Próbki</span>
+                {/each}
+              </div>
+              <div class="combine-list" onpointerdown={(e) => e.stopPropagation()} onwheel={(e) => e.stopPropagation()}>
+                {#each lcmsSamples() as s (s.id)}
+                  <label class="seg-check-item" class:lcms-off={!sampleUi(s.id).enabled}>
+                    <input type="checkbox" class="cb-input cb-input-sm" disabled={!sampleUi(s.id).enabled}
+                           checked={(node.lcmsSampleIds ?? []).includes(s.id)}
+                           onchange={() => toggleLcmsSample(node, s.id)} />
+                    <span class="seg-swatch" style="background:{sampleUi(s.id).color}"></span>
+                    <span class="cb-label">{sampleLabel(s.id)}{sampleUi(s.id).group ? ` · ${sampleUi(s.id).group}` : ""}</span>
+                  </label>
+                {:else}
+                  <div class="combine-list-empty">brak próbek — wczytaj pliki .mgf w zakładce Próbki</div>
+                {/each}
+              </div>
+              {@render runBlock(node, () => runLcmsSetNode(node))}
             {:else if node.type === "analiza/set_tissues"}
               {@const ds = String(node.params.dataset ?? "")}
               <label class="field">
@@ -3549,7 +3642,8 @@
                 {@const betaVal = betaOut?.ok && betaOut.value.kind === "widmo" ? betaOut.value : null}
                 {@const bgCand = bgOut?.ok && bgOut.value.kind === "widmo" ? bgOut.value : null}
                 {@const bgVal = betaVal && bgCand && bgCand.mz.length === betaVal.mz.length ? bgCand : null}
-                {@const top = betaVal ? topMzPeaks(betaVal.mz, betaVal.intensity, Math.round(Number(node.params.k ?? 10)), Number(node.params.min_gap ?? 0.5), ((node.params.sign as TopMzSign) ?? "abs")) : []}
+                {@const featLabels = betaVal?.featureLabels}
+                {@const top = betaVal ? topMzPeaks(betaVal.mz, betaVal.intensity, Math.round(Number(node.params.k ?? 10)), featLabels ? 0 : Number(node.params.min_gap ?? 0.5), ((node.params.sign as TopMzSign) ?? "abs")) : []}
                 {@const listText = formatMzListText(top.map((e) => e.mz).sort((x, y) => x - y), mzListDecimals())}
                 <div class="mz-preview" style="height:180px">
                   {#if betaVal}
@@ -3572,9 +3666,9 @@
                   {/if}
                   <div class="top-table" onpointerdown={(e) => e.stopPropagation()} onwheel={(e) => e.stopPropagation()}>
                     {#each top as e (e.rank)}
-                      <div class="top-row">
+                      <div class="top-row" style={featLabels ? "grid-template-columns: 22px 3fr 1fr 26px" : undefined}>
                         <span class="top-rank">{e.rank}</span>
-                        <span>{e.mz.toFixed(3)}</span>
+                        <span title={featLabels?.[e.index]}>{featLabels ? featLabels[e.index] : e.mz.toFixed(3)}</span>
                         <span>{e.value.toExponential(2)}</span>
                         <span class="top-dir">{signed ? (e.value > 0 ? "↑A" : "↓B") : "·"}</span>
                       </div>
@@ -4571,6 +4665,13 @@
     padding: 3px 5px;
   }
   .top-row { display: grid; grid-template-columns: 22px 1fr 1fr 26px; gap: 4px; }
+  .top-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lcms-groups { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px; min-height: 22px; align-items: center; }
+  .lcms-group-btn {
+    background: rgba(77,182,172,0.12); border: 1px solid rgba(77,182,172,0.4); border-radius: 10px;
+    color: #8fd8cf; font-family: inherit; font-size: 0.62rem; padding: 1px 8px; cursor: pointer;
+  }
+  .lcms-off { opacity: 0.35; }
 
   .rank-table {
     display: flex;

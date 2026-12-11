@@ -204,7 +204,7 @@ const ANALIZA_NODE_TYPES: NodeTypeDef[] = [
       if (cache.inputSignature !== preprocessSignature(src, node.params)) return { ok: false, error: NEED_RUN };
       return {
         ok: true,
-        value: { kind: "zestaw", label: `${src.label} · przetworzony`, mz: cache.mz, samples: cache.samples.map((s, i) => ({ ...s, label: src.samples[i]?.label ?? s.label })) },
+        value: { kind: "zestaw", label: `${src.label} · przetworzony`, mz: cache.mz, samples: cache.samples.map((s, i) => ({ ...s, label: src.samples[i]?.label ?? s.label })), featureLabels: cache.featureLabels },
       };
     },
   },
@@ -239,7 +239,7 @@ const ANALIZA_NODE_TYPES: NodeTypeDef[] = [
         ok: true,
         value: {
           kind: "widmo", tissueId: "zestaw", tissueLabel: "zestaw", label: `${median ? "Mediana" : "Średnia"} (${src.label})`,
-          mz: src.mz, intensity, mode: "mean",
+          mz: src.mz, intensity, mode: "mean", featureLabels: src.featureLabels,
           sources: [{ note: `${median ? "mediana" : "średnia"} z ${m} próbek` }],
         },
       };
@@ -278,7 +278,7 @@ const ANALIZA_NODE_TYPES: NodeTypeDef[] = [
         value: {
           kind: "widmo", tissueId: "zestaw", tissueLabel: "PLS-DA",
           label: `${abs ? "|beta|" : "beta"} PLS-DA (LV=${r.lv}, Q²=${r.q2.toFixed(2)})`,
-          mz: cache.mz, intensity: abs ? r.beta.map(Math.abs) : r.beta, mode: "diff",
+          mz: cache.mz, intensity: abs ? r.beta.map(Math.abs) : r.beta, mode: "diff", featureLabels: a.featureLabels,
           sources: [{ note: `PLS-DA ${r.n_a} vs ${r.n_b} próbek, LV=${r.lv}, ${r.n_folds}-fold CV` }],
         },
       };
@@ -288,7 +288,7 @@ const ANALIZA_NODE_TYPES: NodeTypeDef[] = [
     id: "analiza/top_mz",
     label: "Top m/z",
     detail: "maxk(|beta|)",
-    description: "Wybiera k najważniejszych m/z wg |beta| (jak maxk(abs(beta), k) w MATLAB-ie) i pokazuje je jako znaczniki na wykresie, tabelę rankingu oraz listę \"[m1;m2;...]\" gotową do wklejenia w zakładce m/z → Grupy → \"Lista m/z\". Parametr \"min. odstęp\" zapobiega wybraniu k sąsiednich binów jednego piku (0 = zachowanie MATLAB-a). Opcjonalne wejście \"tło\" (np. Średnie widmo zestawu) rysuje się pod markerami. Węzeł czysto podglądowy, bez wyniku do dalszego łączenia.",
+    description: "Wybiera k najważniejszych m/z wg |beta| (jak maxk(abs(beta), k) w MATLAB-ie) i pokazuje je jako znaczniki na wykresie, tabelę rankingu oraz listę \"[m1;m2;...]\" gotową do wklejenia w zakładce m/z → Grupy → \"Lista m/z\". Parametr \"min. odstęp\" zapobiega wybraniu k sąsiednich binów jednego piku (0 = zachowanie MATLAB-a). Dla cech LC-MS (prekursor × RT) tabela pokazuje opis cechy (masa @ RT, ładunki), a \"min. odstęp\" jest pomijany — ta sama masa w innym RT to osobna cecha. Opcjonalne wejście \"tło\" (np. Średnie widmo zestawu) rysuje się pod markerami. Węzeł czysto podglądowy, bez wyniku do dalszego łączenia.",
     domain: "analiza", stage: "wynik",
     inputs: [
       { id: "in", label: "beta (widmo)", kind: "widmo" },

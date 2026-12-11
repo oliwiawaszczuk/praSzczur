@@ -17,7 +17,7 @@ src/msi/         # biblioteka analityczna (loader.py, ...)
 scripts/         # jednorazowe skrypty analityczne
 praOutputs/      # raporty i wykresy dla użytkownika (.md + .png)
 docs/            # dokumentacja techniczna (dataset.md, ...)
-workspaces/      # dane per-workspace aplikacji praSzczur (patrz sekcja Workspace), w tym Node Graphy
+workspaces/      # dane per-workspace aplikacji praSzczur (patrz sekcja Workspace), w tym Node Graphy i próbki LC-MS
 boards/          # dane tablic (Tablica, Miro-like) aplikacji praSzczur (patrz sekcja Tablica)
 app_settings.json # globalne ustawienia appki, niezależne od workspace'u (patrz sekcja Workspace)
 app_docs.json    # treść zakładki Dokumentacja appki — poradnik + opisy node'ów (patrz sekcja Dokumentacja)
@@ -34,7 +34,7 @@ app_docs.json    # treść zakładki Dokumentacja appki — poradnik + opisy nod
 
 - **Plik do uruchomienia**: `praSzczur.app` (w root projektu)
 - **Dev mode**: `cd app && pnpm tauri dev`
-- **Rebuild**: `cd app && pnpm tauri build` → kopiuj z `src-tauri/target/release/bundle/macos/`
+- **Rebuild**: `./build.sh` (→ `praSzczur.app` w roocie + `/Applications`; `--no-install`, `--install-only`)
 - **Sidecar**: `app/sidecar/main.py` — FastAPI na porcie 7432, uruchamiany automatycznie przez .app
 - **Frontend**: `app/src/` — SvelteKit + Svelte 5, komponenty w `app/src/lib/`
 - **Colormap**: LUT-y w `app/src/lib/colormap.ts` (domyślnie Bruker-style); wybór to ustawienie GLOBALNE
@@ -70,6 +70,24 @@ całej appki niezależnie od workspace'u (dziś: czułość zoomu/przesuwania p�
 wszystkich Node Graphów i Tablicy) — idą przez `getSetting(key, fallback)` / `setSetting(key,
 value)` z `$lib/appSettings.svelte`, zapisywane do `app_settings.json` w rootcie (endpointy
 `/app_settings` w sidecarze), NIE przez `wsGet/wsSet`.
+
+## Workspace LC-MS (pliki .mgf) — typ workspace'u
+
+Workspace ma `kind`: `"imzml"` (obrazowanie, domyślny) albo `"lcms"` (folder plików .mgf z
+LC-MS/MS, jeden plik = jedna próbka, BEZ pikseli/tkanek i bez MS1). Front: `activeWorkspaceKind()`
+/ `isLcmsWorkspace()` z `$lib/workspace.svelte`. Pełny opis: `docs/lcms.md`.
+
+- **Zasada przy nowych funkcjach:** wszystko oparte na pikselach/tkankach/mapach (imzML) musi być
+  ukryte w workspace LC-MS — zakładki w `+page.svelte` (`LCMS_TABS`, imzML-owe są w `{#if !lcms}`),
+  domeny Node Grapha przez `DOMAINS_BY_KIND` w `nodegraph.ts`. Nowa domena/węzeł niezależny od
+  pikseli → dopisz domenę do `DOMAINS_BY_KIND.lcms`.
+- Backend: `src/msi/mgf.py` (parser + cache .npz), `src/msi/lcms_features.py` (cechy),
+  `app/sidecar/lcms_api.py` (router `/workspaces/{wid}/lcms/*`, plik obok `main.py` — musi być w
+  `resources` w `tauri.conf.json` i `hiddenimports` w `sidecar.spec`).
+- Front: `lcms.svelte.ts` (próbki + etykiety/grupy/kolory przez `wsSet("lcms_samples")`), zakładki
+  `LcmsProbki/LcmsSkany/LcmsWidma.svelte`, węzeł `lcms/set_samples` w `nodegraph.lcms.ts` (port
+  `zestaw` → istniejąca domena Analiza grup). Cechy liczone ZAWSZE na wszystkich włączonych próbkach
+  (uniwersum), żeby zestawy A i B miały te same kolumny; opis cech w `ZestawValue.featureLabels`.
 
 ## Node Graph (wiele grafów per workspace)
 

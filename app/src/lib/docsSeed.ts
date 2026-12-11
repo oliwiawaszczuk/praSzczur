@@ -48,7 +48,9 @@ Co można zrobić:
   {
     key: "widma",
     title: "Widma",
-    body: `Widmo masowe pojedynczego piksela (surowe dane, bez przetwarzania wstępnego) jako interaktywny wykres.
+    body: `W workspace LC-MS ta zakładka pokazuje **widma sumaryczne** próbek: suma wszystkich widm MS/MS próbki (fragmenty), zbinnowana na wspólnej osi m/z (parametr „bin”), z opcją uśrednienia per grupa i wysłania widma do Node Grapha. Poniżej opis wersji dla obrazowania.
+
+Widmo masowe pojedynczego piksela (surowe dane, bez przetwarzania wstępnego) jako interaktywny wykres.
 
 Co można zrobić:
 - Kliknąć piksel na powiązanej mapie (panel pikseli), żeby zobaczyć jego pełne widmo.
@@ -63,6 +65,29 @@ Co można zrobić:
     key: "preprocessing",
     title: "Preprocessing",
     body: `Zakładka w budowie (placeholder). Docelowo: osobny panel do konfiguracji globalnego przetwarzania wstępnego widm (normalizacja, korekcja linii bazowej, redukcja szumu). Dziś konfigurację przetwarzania wstępnego robi się przez edytor łańcucha pre-node'ów w zakładce "Zestaw danych".`,
+  },
+  {
+    key: "probki",
+    title: "Próbki (LC-MS)",
+    body: `Zakładka workspace'u LC-MS (tworzonego w Ustawieniach jako „LC-MS (pliki .mgf)”). Zastępuje zakładkę Dane z obrazowania — tu nie ma pikseli ani tkanek, jest lista **próbek**: jeden plik .mgf = jeden pomiar LC-MS/MS = jedna próbka.
+
+Co można zrobić:
+- **Wczytaj folder .mgf** — dodaje wszystkie pliki .mgf z folderu. Puste pliki (0 B albo bez widm) są pomijane i wypisane jako „Pominięte pliki”.
+- **+ Dodaj pliki** — dorzuca pojedyncze pliki do istniejącej listy.
+- **⟳ Odśwież** — ponownie czyta pliki, które zmieniły się na dysku (sparsowane dane są cache'owane w workspaces/<id>/lcms/cache/, więc kolejne otwarcia są szybkie).
+- Nadać próbce **etykietę**, **grupę** (np. „kontrola”, „badana” — wpisz albo wybierz z podpowiedzi) i **kolor**, oraz ją **włączyć/wyłączyć**.
+
+Ważne: tylko **włączone** próbki biorą udział w budowie cech do PLS-DA (Node Graph → „Zestaw z próbek LC-MS”). Plik .mgf zawiera wyłącznie widma MS/MS (bez MS1), więc nie ma tu chromatogramów ani prawdziwej intensywności prekursora.`,
+  },
+  {
+    key: "skany",
+    title: "Skany (LC-MS)",
+    body: `Przeglądanie widm MS/MS w workspace LC-MS.
+
+- **Mapa RT × m/z prekursora** (u góry) — każdy punkt to jedno widmo MS/MS (prekursor wybrany do fragmentacji); rozmiar punktu ~ log TIC widma. Pokazuje próbkę z tabeli i dodatkowo próbki zaznaczone w „Dodatkowo na mapie” (kolory z zakładki Próbki). Kliknięcie punktu otwiera jego widmo.
+- **Tabela skanów** — skan, RT, m/z prekursora, ładunek z, masa neutralna M = (m/z − 1,00728)·z, TIC i liczba pików. Klik w nagłówek sortuje, strzałki ‹ › przewijają strony po 200.
+- **Widmo MS/MS** (prawy dół) — fragmenty wybranego skanu jako kreski (centroidy).
+- **Filtry** (po lewej) — zakres RT [s], zakres m/z prekursora, minimalny TIC i ładunki; działają naraz na tabelę i mapę.`,
   },
   {
     key: "nodegraph",

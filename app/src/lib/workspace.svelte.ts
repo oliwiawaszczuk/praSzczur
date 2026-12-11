@@ -5,9 +5,15 @@
 
 const BASE = "http://127.0.0.1:7432";
 
+/** "imzml" — obrazowanie MSI (piksele, tkanki, mapy m/z); "lcms" — folder plików .mgf
+ * (LC-MS/MS, jeden plik = jedna próbka, bez pikseli — patrz lcms.svelte.ts). Typ decyduje,
+ * które zakładki i domeny Node Grapha są widoczne. */
+export type WorkspaceKind = "imzml" | "lcms";
+
 export interface WorkspaceMeta {
   id: string;
   name: string;
+  kind: WorkspaceKind;
   createdAt: string;
   updatedAt: string;
 }
@@ -73,11 +79,20 @@ export function activeWorkspace(): WorkspaceMeta | undefined {
   return _list.find((w) => w.id === _activeId);
 }
 
-export async function createWorkspace(name: string): Promise<void> {
+/** Typ aktywnego workspace'u (stare wpisy bez pola = "imzml"). */
+export function activeWorkspaceKind(): WorkspaceKind {
+  return activeWorkspace()?.kind ?? "imzml";
+}
+
+export function isLcmsWorkspace(): boolean {
+  return activeWorkspaceKind() === "lcms";
+}
+
+export async function createWorkspace(name: string, kind: WorkspaceKind = "imzml"): Promise<void> {
   const r = await fetch(`${BASE}/workspaces`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, kind }),
   });
   const w = await r.json();
   await switchWorkspace(w.id);

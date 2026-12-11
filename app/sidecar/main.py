@@ -511,6 +511,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="praSzczur API", lifespan=lifespan)
+from lcms_api import make_router as _make_lcms_router  # noqa: E402
+
+app.include_router(_make_lcms_router(_workspace_dir))
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -2223,7 +2226,8 @@ def _touch_workspace(wid: str) -> None:
 @app.get("/workspaces")
 def list_workspaces() -> dict:
     reg = _load_registry()
-    return {"workspaces": reg["workspaces"], "active_id": reg["active_id"]}
+    wss = [{**w, "kind": w.get("kind", "imzml")} for w in reg["workspaces"]]
+    return {"workspaces": wss, "active_id": reg["active_id"]}
 
 
 @app.post("/workspaces")
@@ -2232,7 +2236,10 @@ def create_workspace(body: dict) -> dict:
     reg = _load_registry()
     wid = uuid.uuid4().hex[:12]
     now = _now_iso()
-    ws = {"id": wid, "name": name, "createdAt": now, "updatedAt": now}
+    # "imzml" (obrazowanie, domyślny — także dla starych wpisów bez pola) albo
+    # "lcms" (folder plików .mgf, patrz lcms_api.py).
+    kind = body.get("kind") if body.get("kind") in ("imzml", "lcms") else "imzml"
+    ws = {"id": wid, "name": name, "kind": kind, "createdAt": now, "updatedAt": now}
     reg["workspaces"].append(ws)
     _save_registry(reg)
     _ensure_datasets_registry(wid)
@@ -2319,7 +2326,12 @@ def export_workspace(wid: str, body: dict) -> dict:
     out_dir = dest_dir / f"praSzczur_workspace_{safe_name}"
     if out_dir.exists():
         shutil.rmtree(out_dir)
-    shutil.copytree(_workspace_dir(wid), out_dir)
+    # Cache sparsowanych plików .mgf (lcms/cache, setki MB) odtwarza się sam przy pierwszym
+    # odczycie — nie ma sensu go eksportować.
+    def _skip_lcms_cache(d: str, names: list[str]) -> list[str]:
+        return ["cache"] if Path(d).name == "lcms" else []
+
+    shutil.copytree(_workspace_dir(wid), out_dir, ignore=_skip_lcms_cache)
     return {"ok": True, "path": str(out_dir)}
 
 
@@ -2333,9 +2345,11 @@ def import_workspace(body: dict) -> dict:
     now = _now_iso()
     name = src_dir.name.replace("praSzczur_workspace_", "") or "Zaimportowany"
     shutil.copytree(src_dir, _workspace_dir(wid))
-    reg["workspaces"].append({"id": wid, "name": name, "createdAt": now, "updatedAt": now})
+    kind = "lcms" if (src_dir / "lcms" / "samples.json").exists() else "imzml"
+    ws = {"id": wid, "name": name, "kind": kind, "createdAt": now, "updatedAt": now}
+    reg["workspaces"].append(ws)
     _save_registry(reg)
-    return {"id": wid, "name": name, "createdAt": now, "updatedAt": now}
+    return ws
 
 
 # ── Zestawy danych (Datasets) ───────────────────────────────────────────────
